@@ -28,6 +28,24 @@ function encodeFormBody(params: Record<string, string>): string {
     .join("&");
 }
 
+const VALID_VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;
+
+export function validateAppKey(appKey: string): string {
+  const cleanKey = appKey.trim();
+  if (!cleanKey) {
+    throw new Error("Debes ingresar tu App Key de Dropbox.");
+  }
+  if (cleanKey.startsWith("sl.") || cleanKey.length > 40) {
+    throw new Error(
+      "El valor ingresado parece un Access Token o es demasiado largo. Usa la «App key» corta (~15 caracteres) de la pestaña Settings en Dropbox Developer Console."
+    );
+  }
+  if (/\s/.test(cleanKey)) {
+    throw new Error("La App Key no debe contener espacios.");
+  }
+  return cleanKey;
+}
+
 export class DropboxAuth {
   private readonly transport: HttpTransport;
   private inflightRefresh: Promise<TokenResult> | null = null;
@@ -44,12 +62,15 @@ export class DropboxAuth {
    * Inicia el flujo OAuth 2.0 PKCE sin redirect_uri para que Dropbox muestre
    * el código directamente en el navegador del dispositivo Android o escritorio.
    */
-  async startPkceFlow(appKey: string): Promise<PkceSession> {
-    const cleanKey = appKey.trim();
-    if (!cleanKey) {
-      throw new Error("Debes ingresar tu App Key de Dropbox.");
-    }
-    const codeVerifier = generateRandomVerifier(64);
+  async startPkceFlow(
+    appKey: string,
+    existingVerifier?: string
+  ): Promise<PkceSession> {
+    const cleanKey = validateAppKey(appKey);
+    const codeVerifier =
+      existingVerifier && VALID_VERIFIER_RE.test(existingVerifier)
+        ? existingVerifier
+        : generateRandomVerifier(64);
     const verifierBytes = new TextEncoder().encode(codeVerifier);
     const digest = await sha256(verifierBytes);
     const codeChallenge = bytesToBase64Url(digest);

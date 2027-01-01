@@ -24,6 +24,9 @@ export interface PluginSettings {
   wifiOnlyAutoSync: boolean;
   quietAutoSyncNotices: boolean;
   massDeleteThreshold: number;
+  pendingPkceVerifier: string;
+  pendingPkceAppKey: string;
+  pendingPkceCreatedAt: number;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -55,6 +58,9 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   wifiOnlyAutoSync: false,
   quietAutoSyncNotices: true,
   massDeleteThreshold: 10,
+  pendingPkceVerifier: "",
+  pendingPkceAppKey: "",
+  pendingPkceCreatedAt: 0,
 };
 
 export interface SyncedFileRecord {

@@ -211,5 +211,31 @@ describe("DropboxClient", () => {
     expect(session.authUrl).toContain("code_challenge_method=S256");
     expect(session.authUrl).not.toContain("redirect_uri");
     expect(session.codeVerifier.length).toBeGreaterThanOrEqual(43);
+    expect(session.codeVerifier).toMatch(/^[A-Za-z0-9]+$/);
+  });
+
+  it("produces exact S256 codeChallenge and reuses an existing verifier deterministically", async () => {
+    const auth = new DropboxAuth({ request: vi.fn() });
+    const verifier = "2LORVR1BWsWNkUuLISmv28MR44bYCiq39mU5m8QuzKM";
+    const expectedChallenge = "xkyg5O2AFQ7xMW1A4tJEXhBee-7mOjI3Zf5a_GxuKCc";
+
+    const first = await auth.startPkceFlow("my-app-key", verifier);
+    const second = await auth.startPkceFlow("my-app-key", verifier);
+
+    expect(first.codeVerifier).toBe(verifier);
+    expect(first.codeChallenge).toBe(expectedChallenge);
+    expect(first.authUrl).toContain(`code_challenge=${expectedChallenge}`);
+    expect(second).toEqual(first);
+  });
+
+  it("rejects access tokens and overly long values as App Key", async () => {
+    const auth = new DropboxAuth({ request: vi.fn() });
+    await expect(auth.startPkceFlow("sl.u.abc123token")).rejects.toThrow(
+      /Access Token/i
+    );
+    await expect(auth.startPkceFlow("a".repeat(41))).rejects.toThrow(
+      /demasiado largo/i
+    );
+    await expect(auth.startPkceFlow("abc def")).rejects.toThrow(/espacios/i);
   });
 });

@@ -2,9 +2,20 @@ import { App, Modal, Notice, Setting } from "obsidian";
 import { DropboxAuth, PkceSession } from "../dropbox/auth";
 import { DropboxClient } from "../dropbox/client";
 
+export const PKCE_TTL_MS = 30 * 60 * 1000;
+
+export interface PendingPkceData {
+  verifier: string;
+  appKey: string;
+  createdAt: number;
+}
+
 export interface AuthModalOptions {
   appKey: string;
   auth: DropboxAuth;
+  pendingPkce?: PendingPkceData;
+  onSavePendingPkce: (pkce: PendingPkceData) => Promise<void>;
+  onClearPendingPkce: () => Promise<void>;
   onSuccess: (result: {
     accessToken: string;
     refreshToken: string;
@@ -32,8 +43,28 @@ export class AuthModal extends Modal {
 
     contentEl.createEl("h2", { text: "Conectar cuenta de Dropbox" });
 
+    const cleanKey = this.options.appKey.trim();
+    const pending = this.options.pendingPkce;
+    const canReuse =
+      Boolean(pending?.verifier) &&
+      pending?.appKey === cleanKey &&
+      typeof pending?.createdAt === "number" &&
+      Date.now() - pending.createdAt < PKCE_TTL_MS;
+
     try {
-      this.pkce = await this.options.auth.startPkceFlow(this.options.appKey);
+      if (canReuse && pending) {
+        this.pkce = await this.options.auth.startPkceFlow(
+          cleanKey,
+          pending.verifier
+        );
+      } else {
+        this.pkce = await this.options.auth.startPkceFlow(cleanKey);
+        await this.options.onSavePendingPkce({
+          verifier: this.pkce.codeVerifier,
+          appKey: cleanKey,
+          createdAt: Date.now(),
+        });
+      }
     } catch (err) {
       contentEl.createEl("p", {
         cls: "dvs-error",
@@ -44,10 +75,17 @@ export class AuthModal extends Modal {
 
     const step1 = contentEl.createDiv({ cls: "dvs-step" });
     step1.createEl("h3", { text: "1. Abre el enlace de Dropbox y autoriza la app" });
-    step1.createEl("p", {
-      cls: "dvs-muted",
-      text: "Se abrirá tu navegador. Inicia sesión si es necesario y presiona «Permitir». Al terminar, Dropbox te mostrará un código de autorización.",
-    });
+    if (canReuse) {
+      step1.createEl("p", {
+        cls: "dvs-muted",
+        text: "Sesión de autorización activa: si ya copiaste el código en tu navegador, pégalo abajo directamente.",
+      });
+    } else {
+      step1.createEl("p", {
+        cls: "dvs-muted",
+        text: "Se abrirá tu navegador. Inicia sesión si es necesario y presiona «Permitir». Al terminar, Dropbox te mostrará un código de autorización.",
+      });
+    }
 
     const btnRow = step1.createDiv({ cls: "dvs-btn-row" });
     const openBtn = btnRow.createEl("button", {
@@ -71,6 +109,27 @@ export class AuthModal extends Modal {
         new Notice("Enlace de autorización copiado.");
       } catch {
         new Notice("No se pudo copiar automáticamente. Usa «Abrir Dropbox».");
+      }
+    });
+
+    const regenerateBtn = btnRow.createEl("button", {
+      cls: "dvs-touch-btn",
+      text: "Generar nuevo enlace",
+    });
+    regenerateBtn.addEventListener("click", async () => {
+      try {
+        const fresh = await this.options.auth.startPkceFlow(cleanKey);
+        this.pkce = fresh;
+        await this.options.onSavePendingPkce({
+          verifier: fresh.codeVerifier,
+          appKey: cleanKey,
+          createdAt: Date.now(),
+        });
+        new Notice(
+          "Se generó un nuevo enlace de autorización. Ábrelo para obtener un código nuevo."
+        );
+      } catch (err) {
+        new Notice(err instanceof Error ? err.message : String(err));
       }
     });
 
@@ -125,7 +184,7 @@ export class AuthModal extends Modal {
 
       try {
         const tokens = await this.options.auth.exchangeAuthCode(
-          this.options.appKey,
+          cleanKey,
           code,
           this.pkce.codeVerifier
         );
@@ -137,7 +196,7 @@ export class AuthModal extends Modal {
             transport: this.options.auth.getTransport(),
             auth: this.options.auth,
             getCredentials: () => ({
-              appKey: this.options.appKey,
+              appKey: cleanKey,
               accessToken: tokens.accessToken,
               refreshToken: tokens.refreshToken,
               accessTokenExpiresAt: tokens.expiresAt,
@@ -151,6 +210,7 @@ export class AuthModal extends Modal {
           // Si falla account_info.read no bloqueamos la conexión
         }
 
+        await this.options.onClearPendingPkce();
         await this.options.onSuccess({
           accessToken: tokens.accessToken,
           refreshToken: tokens.refreshToken,
@@ -163,8 +223,19 @@ export class AuthModal extends Modal {
         this.close();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const lower = msg.toLowerCase();
         statusEl.addClass("dvs-error");
-        statusEl.setText(`Error: ${msg}`);
+        if (
+          lower.includes("invalid code verifier") ||
+          lower.includes("expired") ||
+          lower.includes("doesn't exist")
+        ) {
+          statusEl.setText(
+            "El código no coincide con el enlace activo o ya caducó. Pulsa «Abrir Dropbox» para obtener un código nuevo y pégalo aquí sin generar otro enlace."
+          );
+        } else {
+          statusEl.setText(`Error: ${msg}`);
+        }
         connectBtn.disabled = false;
         connectBtn.setText("Conectar");
         this.isSubmitting = false;

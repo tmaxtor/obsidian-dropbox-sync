@@ -1,8 +1,9 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type DropboxVaultSyncPlugin from "../main";
+import { validateAppKey } from "../dropbox/auth";
 import { normalizeRemoteRoot } from "../dropbox/http";
 import type { ConflictStrategy } from "../types";
-import { AuthModal } from "./AuthModal";
+import { AuthModal, PKCE_TTL_MS } from "./AuthModal";
 import { FolderPickerModal } from "./FolderPickerModal";
 import { SyncLogModal } from "./SyncLogModal";
 
@@ -56,17 +57,31 @@ export class DropboxSyncSettingTab extends PluginSettingTab {
           .setPlaceholder("ej. abcd1234efgh5678")
           .setValue(settings.appKey)
           .onChange(async (value) => {
-            settings.appKey = value.trim();
+            const nextKey = value.trim();
+            settings.appKey = nextKey;
+            if (settings.pendingPkceAppKey !== nextKey) {
+              settings.pendingPkceVerifier = "";
+              settings.pendingPkceAppKey = "";
+              settings.pendingPkceCreatedAt = 0;
+            }
             await this.plugin.saveSettings();
           });
         text.inputEl.setAttribute("autocapitalize", "none");
         text.inputEl.setAttribute("autocorrect", "off");
       });
 
+    const hasPendingPkce =
+      Boolean(settings.pendingPkceVerifier) &&
+      settings.pendingPkceAppKey === settings.appKey.trim() &&
+      settings.pendingPkceCreatedAt > 0 &&
+      Date.now() - settings.pendingPkceCreatedAt < PKCE_TTL_MS;
+
     const statusText = isConnected
       ? `Conectado como ${settings.accountName || "usuario"}${
           settings.accountEmail ? ` (${settings.accountEmail})` : ""
         }`
+      : hasPendingPkce
+      ? "Autorización pendiente: pulsa «Conectar con Dropbox» para pegar el código copiado."
       : "No conectado";
 
     const connSetting = new Setting(containerEl)
@@ -79,13 +94,35 @@ export class DropboxSyncSettingTab extends PluginSettingTab {
           .setButtonText("Conectar con Dropbox")
           .setCta()
           .onClick(() => {
-            if (!settings.appKey.trim()) {
-              new Notice("Primero ingresa tu App Key de Dropbox.");
+            let validKey: string;
+            try {
+              validKey = validateAppKey(settings.appKey);
+            } catch (err) {
+              new Notice(err instanceof Error ? err.message : String(err));
               return;
             }
             new AuthModal(this.app, {
-              appKey: settings.appKey,
+              appKey: validKey,
               auth: this.plugin.auth,
+              pendingPkce: settings.pendingPkceVerifier
+                ? {
+                    verifier: settings.pendingPkceVerifier,
+                    appKey: settings.pendingPkceAppKey,
+                    createdAt: settings.pendingPkceCreatedAt,
+                  }
+                : undefined,
+              onSavePendingPkce: async (pkce) => {
+                settings.pendingPkceVerifier = pkce.verifier;
+                settings.pendingPkceAppKey = pkce.appKey;
+                settings.pendingPkceCreatedAt = pkce.createdAt;
+                await this.plugin.saveSettings();
+              },
+              onClearPendingPkce: async () => {
+                settings.pendingPkceVerifier = "";
+                settings.pendingPkceAppKey = "";
+                settings.pendingPkceCreatedAt = 0;
+                await this.plugin.saveSettings();
+              },
               onSuccess: async (res) => {
                 settings.accessToken = res.accessToken;
                 settings.refreshToken = res.refreshToken;

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-dropbox-sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sincronización bidireccional de vaults y configuración de Obsidian con Dropbox para Android y escritorio.",
   "private": true,
   "scripts": {

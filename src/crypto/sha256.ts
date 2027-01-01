@@ -138,7 +138,7 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 const VERIFIER_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 export function generateRandomVerifier(length = 64): string {
   const targetLen = Math.max(43, Math.min(128, length));

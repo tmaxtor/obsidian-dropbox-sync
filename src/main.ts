@@ -194,6 +194,9 @@ export default class DropboxVaultSyncPlugin extends Plugin {
     this.settings.accessTokenExpiresAt = 0;
     this.settings.accountName = "";
     this.settings.accountEmail = "";
+    this.settings.pendingPkceVerifier = "";
+    this.settings.pendingPkceAppKey = "";
+    this.settings.pendingPkceCreatedAt = 0;
     await this.saveSettings();
     this.setStatusText("Dropbox: desconectado");
   }
