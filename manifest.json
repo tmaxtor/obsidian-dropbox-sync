@@ -1,0 +1,10 @@
+{
+  "id": "dropbox-vault-sync",
+  "name": "Dropbox Vault Sync",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Sincronización bidireccional de vaults y configuración de Obsidian con Dropbox, diseñada para Android y escritorio.",
+  "author": "tmaxtor",
+  "authorUrl": "https://github.com/tmaxtor",
+  "isDesktopOnly": false
+}
